@@ -1,0 +1,28 @@
+name: Rename menu
+on:
+  push:
+    paths:
+      - '.github/workflows/rename-menu.yml'
+permissions:
+  contents: write
+jobs:
+  rename:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 << 'PY'
+          import glob
+          for f in glob.glob('*.html'):
+              s=open(f).read()
+              s2=s.replace(">Director's Message</a>", '>Message</a>')
+              if s2!=s:
+                  open(f,'w').write(s2)
+                  print('updated',f)
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git rm .github/workflows/rename-menu.yml
+          git add -A
+          git commit -m 'Rename Director menu item to Message on all pages'
+          git push
