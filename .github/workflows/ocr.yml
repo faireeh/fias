@@ -1,0 +1,22 @@
+name: OCR images
+on:
+  push:
+    paths:
+      - '.github/workflows/ocr.yml'
+permissions:
+  contents: write
+jobs:
+  ocr:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr
+          mkdir -p ocr
+          for f in images/directors-message-1.jpg images/program-1.jpg images/governance-1.jpg; do echo "== $f"; tesseract "$f" "ocr/$(basename $f .jpg)"; cat "ocr/$(basename $f .jpg).txt"; done
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git rm .github/workflows/ocr.yml
+          git add ocr
+          git commit -m 'Add OCR text of page images'
+          git push
