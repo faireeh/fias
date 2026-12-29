@@ -1,0 +1,101 @@
+name: Migrate FIAS content
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/migrate.yml'
+permissions:
+  contents: write
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download original images and build pages
+        run: |
+          python3 << 'PY'
+          import re, html, os, urllib.request
+          UA={'User-Agent':'Mozilla/5.0'}
+          def fetch(u):
+              return urllib.request.urlopen(urllib.request.Request(u,headers=UA),timeout=60).read()
+          def imgs(page):
+              s=fetch(page).decode('utf-8','ignore')
+              out=[]
+              for m in re.finditer(r'<img[^>]+src="([^"]+)"',s):
+                  u=html.unescape(m.group(1))
+                  if u.startswith('http') and u not in out:
+                      out.append(u)
+              print(page, len(out), out)
+              return out, s
+          def save(urls, prefix):
+              names=[]
+              os.makedirs('images',exist_ok=True)
+              for i,u in enumerate(urls,1):
+                  u2=re.sub(r'=w\d+[^" ]*$','=w1600',u)
+                  try:
+                      data=fetch(u2)
+                  except Exception:
+                      data=fetch(u)
+                  ext='.png' if data[:8]==b'\x89PNG\r\n\x1a\n' else '.webp' if data[:4]==b'RIFF' else '.jpg'
+                  name=f'images/{prefix}-{i}{ext}'
+                  open(name,'wb').write(data)
+                  print(name,len(data))
+                  names.append(name)
+              return names
+          home,_=imgs('https://fias.faireeh.org/')
+          assert len(home)>=3, home
+          home_names=save(home[:3],'fias')
+          pages=[('directors-message',"Director's Message"),('governance','Governance'),('program','Program')]
+          sub={}
+          for slug,title in pages:
+              urls,_=imgs('https://fias.faireeh.org/'+slug)
+              assert urls, slug
+              sub[slug]=save(urls,slug)
+          # currentIssue links
+          _,s=imgs('https://fias.faireeh.org/directors-message/currentissue')
+          links={}
+          for m in re.finditer(r'<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>',s,re.S):
+              txt=re.sub(r'<[^>]+>',' ',m.group(2))
+              txt=html.unescape(re.sub(r'\s+',' ',txt)).strip()
+              if txt and txt not in links:
+                  links[txt]=html.unescape(m.group(1))
+          print('LINKS',links)
+          def link(label):
+              for k,v in links.items():
+                  if label.lower() in k.lower():
+                      return v
+              return '#'
+          style="body{margin:0;font-family:Georgia,'Times New Roman',serif;color:#1f2937;line-height:1.7}header{background:#0b2a4a;color:#fff;padding:28px 24px}header a{color:#dbeafe;margin-right:16px}main{max-width:960px;margin:0 auto;padding:36px 24px 64px}img{display:block;width:100%;height:auto;margin:0 auto 32px}footer{background:#0b2a4a;color:#dbeafe;text-align:center;padding:24px}"
+          def page(title,body):
+              return f"<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>{title} | FIAS</title>\n<style>{style}</style>\n</head>\n<body>\n<header><strong>FAIREEH Institute of Advanced Studies (FIAS)</strong><nav><a href=\"index.html\">Home</a><a href=\"directors-message.html\">Director's Message</a><a href=\"governance.html\">Governance</a><a href=\"program.html\">Program</a></nav></header>\n<main><h1>{title}</h1>{body}</main>\n<footer>Faireeh Institute of Advanced Studies (FIAS)</footer>\n</body>\n</html>\n"
+          for slug,title in pages:
+              body=''.join(f'<img src="{n}" alt="{title}">' for n in sub[slug])
+              if slug=='directors-message':
+                  body+='<p><a href="current-issue.html">currentIssue</a></p>'
+              open(slug+'.html','w').write(page(title,body))
+          arts=[('1. JRAISE-2026.8-2-01.pdf','JRAISE-2026.8-2-01'),('2. JRAISE-2026.8-2-02.pdf','JRAISE-2026.8-2-02'),('3. JRAISE-2026.8-2-03.pdf','JRAISE-2026.8-2-03'),('4. JRAISE-2026.8-2-04.pdf','JRAISE-2026.8-2-04'),('5. JRAISE-2026.8-2-05.pdf','JRAISE-2026.8-2-05')]
+          body=f'''
+          <p><a href="{link('JRAISE: Journal')}">JRAISE: Journal of Research in Artificial Intelligence for Social Equity</a></p>
+          <h2>Journal of Research in Artificial Intelligence for Social Equity</h2>
+          <p>Volume 8, Issue 2, 2026<br>Editor-in-Chief: Lee, Sang-Hoon (Pai Chai University)<br>Associate Editors: Kim, Eun-Ju (Hanyang University), Park, Ji-Min (KAIST)</p>
+          <p><a href="{link('All Articles')}">All Articles (PDF)</a></p>
+          <h2>Articles in this issue</h2>
+          <ol>{''.join(f'<li><a href="{link(k)}">{label}</a></li>' for label,k in arts)}</ol>
+          '''
+          open('current-issue.html','w').write(page('currentIssue',body))
+          idx=open('index.html').read()
+          if 'fias-gallery' not in idx:
+              gallery='<section class="fias-gallery" style="max-width:960px;margin:0 auto;padding:36px 24px 8px">'+''.join(f'<img src="{n}" alt="FAIREEH Institute of Advanced Studies (FIAS)" style="display:block;width:100%;height:auto;margin:0 auto 32px">' for n in home_names)+'</section>\n'
+              idx=idx.replace('<main>',gallery+'<main>',1)
+              nav="<a href=\"directors-message.html\">Director's Message</a>\n        <a href=\"governance.html\">Governance</a>\n        <a href=\"program.html\">Program</a>\n      "
+              idx=idx.replace('</nav>',nav+'</nav>',1)
+              open('index.html','w').write(idx)
+          print('DONE',home_names,sub)
+          PY
+      - name: Commit migrated content
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add images index.html directors-message.html governance.html program.html current-issue.html
+          git diff --cached --quiet || git commit -m 'Migrate FIAS content and images from fias.faireeh.org'
+          git push
